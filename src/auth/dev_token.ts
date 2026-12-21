@@ -15,7 +15,7 @@
  * token carries a fixed stand-in Client ID in `common_name`, where Access puts a real
  * one, so local dev names its service token the way a deployment does.
  */
-import { jwtVerify, SignJWT } from "jose";
+import { decodeJwt, jwtVerify, SignJWT } from "jose";
 import type { Principal } from "../router";
 
 const DEV_ISSUER = "lettre-dev";
@@ -26,13 +26,24 @@ export const DEV_TOKEN_ID = "lettre-dev.access";
 
 const keyFor = (secret: string): Uint8Array => new TextEncoder().encode(secret);
 
+export interface DevTokenClaims {
+  email?: string;
+  agentConnectionId?: string;
+  agentId?: string;
+}
+
 /** Sign a dev admin token. Omit `email` for a service (automation) principal. */
 export async function mintDevToken(
   secret: string,
-  claims: { email?: string } = {},
+  claims: DevTokenClaims = {},
   ttl: string = "12h",
 ): Promise<string> {
-  return new SignJWT(claims.email ? { email: claims.email } : { common_name: DEV_TOKEN_ID })
+  const payload = {
+    ...(claims.email ? { email: claims.email } : { common_name: DEV_TOKEN_ID }),
+    ...(claims.agentConnectionId ? { agent_connection_id: claims.agentConnectionId } : {}),
+    ...(claims.agentId ? { agent_id: claims.agentId } : {}),
+  };
+  return new SignJWT(payload)
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(DEV_ISSUER)
     .setAudience(DEV_AUDIENCE)
@@ -41,13 +52,38 @@ export async function mintDevToken(
     .sign(keyFor(secret));
 }
 
-/** Verify a dev token and map it to a `Principal`. Returns `null` when invalid. */
-export async function verifyDevToken(token: string, secret: string): Promise<Principal | null> {
+/**
+ * Whether a token carries an unverified agent-binding claim (`agent_connection_id`),
+ * used strictly to fail closed when such a token has been revoked or wiped.
+ */
+export function hasAgentBoundDevClaim(token: string): boolean {
+  try {
+    const payload = decodeJwt(token);
+    return (
+      typeof payload.agent_connection_id === "string" && payload.agent_connection_id.length > 0
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Verify a dev token and map it to a `Principal`. Returns `null` when invalid, or when an
+ * agent-bound dev token is presented without opting into `allowAgentBound`.
+ */
+export async function verifyDevToken(
+  token: string,
+  secret: string,
+  options?: { allowAgentBound?: boolean },
+): Promise<Principal | null> {
   try {
     const { payload } = await jwtVerify(token, keyFor(secret), {
       issuer: DEV_ISSUER,
       audience: DEV_AUDIENCE,
     });
+    if (typeof payload.agent_connection_id === "string" && !options?.allowAgentBound) {
+      return null;
+    }
     const email = typeof payload.email === "string" ? payload.email : undefined;
     if (email) {
       return { kind: "human", email, via: "dev" };

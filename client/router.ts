@@ -3,6 +3,7 @@
 // installRouter() when boot calls it.
 
 import { dashboardRouteFromSearch, isDashboardRoute } from "../shared/dashboard_link";
+import { renderAgents } from "./agents/agents";
 import { renderDashboard } from "./dashboard/dashboard";
 import { mount, mounted } from "./lifecycle";
 import { renderDrafts } from "./posts/drafts";
@@ -96,6 +97,9 @@ export function route(): Promise<void> {
   }
   if (view === "email-settings") {
     return mount(renderEmailSettings);
+  }
+  if (view === "agents") {
+    return mount(renderAgents);
   }
   if (view === "api-reference") {
     return mount((root, signal) => renderReference(root, signal, arg));

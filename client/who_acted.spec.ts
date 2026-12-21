@@ -9,6 +9,9 @@ describe("whoActed (SPEC §11, Who acted)", () => {
   it("names the client a person came through by its own name, or as it named itself", () => {
     expect(whoActed("you@example.com", "claude-code")).toBe("you@example.com via Claude Code");
     expect(whoActed("you@example.com", "claude")).toBe("you@example.com via Claude");
+    expect(whoActed("you@example.com", "codex")).toBe("you@example.com via Codex");
+    expect(whoActed("you@example.com", "cursor")).toBe("you@example.com via Cursor");
+    expect(whoActed("you@example.com", "opencode")).toBe("you@example.com via OpenCode");
     expect(whoActed("you@example.com", "my-script")).toBe("you@example.com via my-script");
   });
 

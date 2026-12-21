@@ -88,6 +88,12 @@ export const LOG_EVENTS = {
   "auth.unidentified": "warn",
   // A tool call through the MCP server, and the refusal code of one that failed (SPEC §11).
   "mcp.call": "info",
+  // Provider-neutral agent connection lifecycle and permission checks (Issue #3).
+  "agent.connected": "info",
+  "agent.disconnected": "info",
+  "agent.revoked": "warn",
+  "agent.renewed": "info",
+  "agent.permission_denied": "warn",
   // Configuration and the schema (SPEC §9).
   "schema.unchecked": "warn",
   "settings.corrupt": "error",

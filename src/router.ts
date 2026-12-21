@@ -29,20 +29,26 @@ import type {
   RouteReturns,
 } from "../shared/reference";
 import type { Actor } from "../shared/who_acted";
+import type { AuthenticatedAgentIdentity } from "./agents/lifecycle";
+import { requireAgentPermission, requiredScopeForRoute } from "./agents/permissions";
 import { requireAuth } from "./auth/middleware";
+import { recordAgentActivity } from "./db/agents";
 import type { AppEnv, Config } from "./env";
 import { getConfig } from "./env";
 import { mediaTypeOf } from "./lib/body";
 import {
   badRequest,
+  forbidden,
   HttpError,
   json,
   logUncaught,
   toErrorResponse,
   unsupportedMediaType,
 } from "./lib/errors";
+import { log } from "./lib/log";
 import { serverErrorPage } from "./lib/page";
 import { refuseUndeclared } from "./lib/strict";
+import { MCP_INTERNAL_SUBREQUESTS } from "./mcp/tools";
 import type { RefusalCode } from "./reference/refusals";
 
 export interface Principal {
@@ -81,6 +87,10 @@ export interface RequestContext {
   config: Config;
   /** Set by the auth middleware once the request is authenticated. */
   principal?: Principal;
+  /** Present when authenticated via a backend-managed agent connection credential. */
+  agentConnection?: AuthenticatedAgentIdentity;
+  /** Human permission ceiling resolved at auth time (from AccountStatusProvider). */
+  agentHumanCeiling?: import("../shared/agents").AgentPermissions;
 }
 
 export type Middleware = (
@@ -276,17 +286,73 @@ function refuseForeignWrite(
   };
 }
 
+function enforceAgentRoutePermission(def: RouteDef): Middleware {
+  const scope = def.bulk ? "dashboard_only" : requiredScopeForRoute(def.method, def.path);
+  return async (c) => {
+    const conn = c.agentConnection;
+    if (!conn || scope === "mcp_transport") {
+      return undefined;
+    }
+    const isInternalMcp = MCP_INTERNAL_SUBREQUESTS.has(c.req);
+    const action = `${def.method} ${def.path}`;
+    if (scope === "dashboard_only") {
+      if (!isInternalMcp && c.env.DB) {
+        try {
+          await recordAgentActivity(c.env.DB, {
+            humanId: conn.humanId,
+            agentId: conn.agentId,
+            connectionId: conn.connectionId,
+            action,
+            resource: "dashboard_only",
+            targetId: c.params.id ?? null,
+            outcome: "denied_permission",
+            refusalCode: "forbidden",
+            summary: `Blocked dashboard-only endpoint ${action} for agent "${conn.agentId}".`,
+          });
+        } catch {
+          // Denial enforcement must not be bypassed by logging errors.
+        }
+        log.warn("agent.permission_denied", {
+          human_id: conn.humanId,
+          agent_id: conn.agentId,
+          connection_id: conn.connectionId,
+          action,
+          scope: "dashboard_only",
+        });
+      }
+      throw forbidden(`This endpoint (${action}) is restricted to the human dashboard.`);
+    }
+    if (!c.env.DB) {
+      throw forbidden("Database binding required to verify agent permissions.");
+    }
+    await requireAgentPermission(c.env.DB, {
+      humanId: conn.humanId,
+      connectionId: conn.connectionId,
+      agentId: conn.agentId,
+      action,
+      scope,
+      humanCeiling: c.agentHumanCeiling,
+      resource: scope,
+      targetId: c.params.id ?? null,
+      recordDenial: !isInternalMcp,
+    });
+    return undefined;
+  };
+}
+
 /**
  * The one place the access tier maps to a gate, so the tier can't drift from it: an
  * admin route requires auth, and an admin write also refuses a cross-site request.
+ * Bound agent credentials also pass through server-side scope/dashboard-only checks.
  */
 function gateFor(def: RouteDef): Middleware[] {
   if (def.access !== "admin") {
     return [];
   }
+  const agentGate = enforceAgentRoutePermission(def);
   return UNSAFE_METHODS.has(def.method)
-    ? [requireAuth, refuseForeignWrite(def.accepts ?? [], def.programOrigins ?? [])]
-    : [requireAuth];
+    ? [requireAuth, refuseForeignWrite(def.accepts ?? [], def.programOrigins ?? []), agentGate]
+    : [requireAuth, agentGate];
 }
 
 /**
@@ -365,8 +431,55 @@ export class Router {
         if (badParam) {
           throw badParam;
         }
-        return guard(route.def.access, await route.def.handler(c));
+        const res = await route.def.handler(c);
+        if (
+          c.agentConnection &&
+          c.env.DB &&
+          !MCP_INTERNAL_SUBREQUESTS.has(c.req) &&
+          requiredScopeForRoute(route.def.method, route.def.path) !== "mcp_transport"
+        ) {
+          try {
+            await recordAgentActivity(c.env.DB, {
+              humanId: c.agentConnection.humanId,
+              agentId: c.agentConnection.agentId,
+              connectionId: c.agentConnection.connectionId,
+              action: `${route.def.method} ${route.def.path}`,
+              resource: requiredScopeForRoute(route.def.method, route.def.path),
+              targetId: c.params.id ?? null,
+              outcome: res.ok ? "allowed" : "refused",
+              refusalCode: res.ok ? null : String(res.status),
+              summary: `Direct REST HTTP ${res.status}`,
+            });
+          } catch {
+            // Activity recording must not alter route response.
+          }
+        }
+        return guard(route.def.access, res);
       } catch (err) {
+        if (
+          err instanceof HttpError &&
+          err.code !== "forbidden" &&
+          c.agentConnection &&
+          c.env.DB &&
+          !MCP_INTERNAL_SUBREQUESTS.has(c.req) &&
+          requiredScopeForRoute(route.def.method, route.def.path) !== "mcp_transport"
+        ) {
+          try {
+            await recordAgentActivity(c.env.DB, {
+              humanId: c.agentConnection.humanId,
+              agentId: c.agentConnection.agentId,
+              connectionId: c.agentConnection.connectionId,
+              action: `${route.def.method} ${route.def.path}`,
+              resource: requiredScopeForRoute(route.def.method, route.def.path),
+              targetId: c.params.id ?? null,
+              outcome: "refused",
+              refusalCode: err.code,
+              summary: err.message,
+            });
+          } catch {
+            // Activity recording must not mask the refusal.
+          }
+        }
         if (!(err instanceof HttpError) && this.readerPage(url.pathname)) {
           logUncaught(err);
           return guard(route.def.access, serverErrorPage());

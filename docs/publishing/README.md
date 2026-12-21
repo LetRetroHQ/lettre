@@ -23,6 +23,7 @@ Things you choose to do once you're running.
 
 - [Edit your email template](11-email-template.md)
 - [Connect Claude](08-connect-claude.md)
+- [Connect coding agents](12-connect-coding-agents.md)
 
 ## Rules and troubleshooting
 

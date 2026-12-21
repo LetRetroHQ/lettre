@@ -15,6 +15,11 @@ export const CLAUDE_CODE_CLIENT = "claude-code";
 /** The name the instance's MCP server gives the calls it makes, for Claude Desktop and claude.ai. */
 export const CLAUDE_CLIENT = "claude";
 
+/** Additional known coding-agent client names (`Lettre-Client`). */
+export const CODEX_CLIENT = "codex";
+export const CURSOR_CLIENT = "cursor";
+export const OPENCODE_CLIENT = "opencode";
+
 /** The longest client name taken: a short word, never a sentence. */
 export const CLIENT_NAME_MAX = 32;
 

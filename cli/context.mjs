@@ -32,6 +32,7 @@ const PACKAGE = JSON.parse(readFileSync(join(PACKAGE_ROOT, "package.json"), "utf
 
 /** The context files an instance gets, by their path in the instance. */
 export const CONTEXT_FILES = [
+  "AGENTS.md",
   ".claude/CLAUDE.md",
   ".claude/skills/upgrade/SKILL.md",
   ".claude/skills/migrate-list/SKILL.md",

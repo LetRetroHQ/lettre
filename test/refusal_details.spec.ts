@@ -682,6 +682,14 @@ const CASES: Case[] = [
       }),
   },
   {
+    refusal: "POST /api/agents conflict",
+    when: "agent already has an active connection without rotate_if_exists",
+    run: async () => {
+      await call("POST", "/api/agents", { agent_id: "codex" });
+      return call("POST", "/api/agents", { agent_id: "codex" });
+    },
+  },
+  {
     refusal: "GET /health invalid_config",
     when: "a configuration it refuses",
     run: () => fetchWith({ ACCESS_TEAM_DOMAIN: "team.cloudflareaccess.com" }, "/health"),

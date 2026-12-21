@@ -142,6 +142,10 @@ function chunk<T>(items: T[], size: number): T[][] {
  */
 export async function resetAll(db: D1Database): Promise<void> {
   await db.batch([
+    db.prepare("DELETE FROM agent_activity"),
+    db.prepare("DELETE FROM agent_connection_overrides"),
+    db.prepare("DELETE FROM agent_connections"),
+    db.prepare("DELETE FROM agent_global_permissions"),
     db.prepare("DELETE FROM deliveries"),
     db.prepare("DELETE FROM notifications"),
     db.prepare("DELETE FROM send_acts"),

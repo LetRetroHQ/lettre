@@ -1,6 +1,7 @@
 // The dashboard (home): counts, the active send widget, drafts and sent tables, the
 // setup steps (the first-run checklist, then the Finish setting up card), and quick actions.
 
+import { CODEX_CLIENT, CURSOR_CLIENT, OPENCODE_CLIENT } from "../../shared/agents";
 import type { Post, PostListResponse } from "../../shared/posts";
 import type { ProviderStatusView } from "../../shared/provider";
 import type { SendListResponse, SendView } from "../../shared/sends";
@@ -433,7 +434,13 @@ export async function renderDashboard(view: HTMLElement, signal: AbortSignal): P
   const claudeConnected = posts.some(
     (p) => p.author_client === CLAUDE_CODE_CLIENT || p.author_client === CLAUDE_CLIENT,
   );
-  const apiCardHtml = apiConnectCard(claudeConnected);
+  const otherAgentClient = posts.find(
+    (p) =>
+      p.author_client === CODEX_CLIENT ||
+      p.author_client === CURSOR_CLIENT ||
+      p.author_client === OPENCODE_CLIENT,
+  )?.author_client;
+  const apiCardHtml = apiConnectCard(claudeConnected, otherAgentClient ?? null);
 
   const quickHtml = html`<div class="row quick-actions"><button data-act="new-post">New post</button><button data-act="add-sub">Add subscriber</button><button data-nav="#/settings">Edit publication</button></div>`;
 
@@ -669,11 +676,23 @@ function wireDashButtons(root: HTMLElement, reload: () => void, signal: AbortSig
 // so nothing here may look like a button that would do it. Typography-led with no base-URL
 // field: the operator already knows their own origin (it's the Publication card's URL right
 // beside this one), and the connect guide is where that URL is actually used.
-function apiConnectCard(connected: boolean): Html {
+function apiConnectCard(connected: boolean, otherAgent: string | null = null): Html {
   if (connected) {
     return html`<div class="card pub-card">
     <p class="conn-status"><span class="conn-dot" aria-hidden="true"></span>Claude is connected.</p>
     <div class="pub-foot pub-links"><a href="#/api-reference">${icon("code")}API reference →</a><a href="#/docs/connect-claude/working-with-claude">${icon("article")}Working with Claude →</a></div>
+  </div>`;
+  }
+  if (otherAgent) {
+    const names: Record<string, string> = {
+      [CODEX_CLIENT]: "Codex",
+      [CURSOR_CLIENT]: "Cursor",
+      [OPENCODE_CLIENT]: "OpenCode",
+    };
+    const label = names[otherAgent] ?? otherAgent;
+    return html`<div class="card pub-card">
+    <p class="conn-status"><span class="conn-dot" aria-hidden="true"></span>${label} is connected.</p>
+    <div class="pub-foot pub-links"><a href="#/agents">${icon("settings")}Manage agents →</a><a href="#/api-reference">${icon("code")}API reference →</a></div>
   </div>`;
   }
   return html`<div class="card pub-card">

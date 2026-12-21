@@ -18,6 +18,7 @@
  * has no such routes at all (a 404 by absence, not by check) and its reference omits them.
  */
 
+import { AGENT_ACTIVITY_OUTCOMES, AGENT_PERMISSION_SCOPES } from "../shared/agents";
 import { UNLISTED_PATH } from "../shared/archive_url";
 import { FREE_PLAN_LIST } from "../shared/free_plan";
 import type { ImageUploadResponse } from "../shared/images";
@@ -57,6 +58,7 @@ import { buildReferenceResponse, referenceIndexMarkdown, resourceMarkdown } from
 import { sendBrief } from "./reference/objects";
 import { openApiDocument } from "./reference/openapi";
 import { actorOf, type BodyField, param, type RouteDef, type RouteRefusal, Router } from "./router";
+import * as agentRoutes from "./routes/agents";
 import * as archiveRoutes from "./routes/archive";
 import * as devRoutes from "./routes/dev";
 import * as docsRoutes from "./routes/docs";
@@ -470,20 +472,27 @@ export function createRouter({
     },
 
     // --- the MCP server (authed; each tool one route of this manifest) ---
-    // For Claude Desktop and claude.ai, which reach a service only as a connector (SPEC §11).
-    // Under /api so the Access application that gates the API already covers it.
+    // Shared stateless Streamable HTTP MCP endpoint for Claude, Codex, Cursor, OpenCode,
+    // and MCP Inspector Proxy Mode (SPEC §11).
     {
       method: "POST",
       path: mcp.MCP_PATH,
       access: "admin",
       accepts: JSON_BODY,
-      programOrigins: mcp.CLAUDE_ORIGINS,
+      programOrigins: mcp.MCP_PROGRAM_ORIGINS,
       resource: "system",
       title: "Call the MCP server",
       summary:
-        "The instance's MCP server, which Claude Desktop and claude.ai connect to as a custom connector: one JSON-RPC message a request, answered in JSON.",
+        "The instance's provider-neutral MCP server for compatible coding agents: one JSON-RPC message a request, answered in JSON.",
       description:
-        "Stateless MCP over Streamable HTTP, 2025-06-18 and 2025-11-25, opened by `initialize`: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, and `resources/read`, one message a request. A notification, or a client's answer to a request, is taken with a 202 and no body. Malformed JSON is a 400 with JSON-RPC's `-32700`, and a batch, or an `MCP-Protocol-Version` this server doesn't speak, a 400 with `-32600`; an error inside the server is a JSON-RPC error, or the tool's, never a 500. A request naming Claude's origin (`https://claude.ai`, `https://claude.com`) with no `Sec-Fetch-Site` is Claude's servers', not a page's. Its tools are a curated set for a publisher in a chat (search and read posts, sends, and subscribers; save or delete a draft; change a post's listing or address; send a test; schedule, move, cancel, or resolve a send; import, add, or unsubscribe; block or lift a suppression; change the settings or the template, and test the notifications), each calling one or more of this API's routes with arguments picked from those routes' own fields, plus `lettre_api_read` for any other admin read that answers JSON or Markdown, never an export. Erasure, uploads, and the logo stay in the editor. A call runs its routes as the person signed in, naming its client `claude`, so a change records the person via Claude, and a refusal comes back as a tool error led by its code, its words, and the next move, never answered for the person. The resources are the publisher's docs, as Markdown.",
+        "Stateless MCP over Streamable HTTP, 2025-06-18 and 2025-11-25, opened by `initialize`: `initialize`, `ping`, `tools/list`, `tools/call`, `resources/list`, and `resources/read`, one message a request. A notification, or a client's answer to a request, is taken with a 202 and no body. Malformed JSON is a 400 with JSON-RPC's `-32700`, and a batch, or an `MCP-Protocol-Version` this server doesn't speak, a 400 with `-32600`; an error inside the server is a JSON-RPC error, or the tool's, never a 500. Server-to-server connector origins listed in `MCP_PROGRAM_ORIGINS` without `Sec-Fetch-Site` are accepted as non-browser connectors while browser CSRF checks stay enforced. Calls bind agent identity from a connection credential, `?agent=`, or `Lettre-Client` (`editor` is refused/stripped), enforce live permissions, and record agent activity.",
+      query: [
+        {
+          name: "agent",
+          description:
+            "Optional coding-agent identifier (`codex`, `cursor`, `opencode`, `claude`, `claude-code`, `mcp-inspector`) when sharing an OAuth token; never `editor`.",
+        },
+      ],
       body: [
         { name: "jsonrpc", type: '"2.0"', description: "JSON-RPC's version.", required: true },
         {
@@ -802,6 +811,176 @@ export function createRouter({
         "`journey` and its `state`: `subscribe` (`form`, `check-inbox`, `not-an-email`), `confirm` (`ready`, `confirmed`, `expired`, `invalid`), `unsubscribe` (`ask`, `done`, `invalid`), or `reading` (`landing`, `archive`, `post`, `landing-empty`, `archive-empty`, `not-found`). Rendered by the real page's code with the saved identity and sample posts and address, unmarked, since Settings frames it. Always 200; its forms submit nowhere.",
       errors: [{ code: "not_found", when: "The journey and state are not a pair listed here." }],
       handler: readerPageRoutes.readerPagePreview,
+    },
+    {
+      method: "GET",
+      path: "/api/agents",
+      access: "admin",
+      resource: "settings",
+      title: "List connected coding agents",
+      summary:
+        "List supported coding agents, your active backend-managed connections, and global default permissions.",
+      handler: agentRoutes.list,
+    },
+    {
+      method: "GET",
+      path: "/api/agents/activity",
+      access: "admin",
+      resource: "settings",
+      title: "List coding agent activity",
+      summary:
+        "View recent audited coding-agent actions, filterable by agent, action, outcome, and timestamp.",
+      query: [
+        { name: "agent_id", description: "Filter by agent identifier (for example `codex`)." },
+        { name: "action", description: "Filter by exact tool or action name." },
+        {
+          name: "outcome",
+          values: AGENT_ACTIVITY_OUTCOMES,
+          description:
+            "Filter by execution outcome: `allowed`, `denied_permission`, `refused`, or `error`.",
+        },
+        { name: "from_at", description: "Inclusive lower epoch ms bound." },
+        { name: "to_at", description: "Inclusive upper epoch ms bound." },
+        ...pageParams,
+      ],
+      handler: agentRoutes.activity,
+    },
+    {
+      method: "GET",
+      path: "/api/agents/activity/export",
+      access: "admin",
+      resource: "settings",
+      bulk: true,
+      title: "Export coding agent activity",
+      summary: "Download filtered coding-agent activity history as CSV or JSON.",
+      query: [
+        {
+          name: "format",
+          values: ["csv", "json"],
+          description: "Export format: `csv` (default) or `json`.",
+        },
+        { name: "agent_id", description: "Filter by agent identifier." },
+        { name: "action", description: "Filter by exact action name." },
+        {
+          name: "outcome",
+          values: AGENT_ACTIVITY_OUTCOMES,
+          description:
+            "Filter by execution outcome: `allowed`, `denied_permission`, `refused`, or `error`.",
+        },
+        { name: "from_at", description: "Inclusive lower epoch ms bound." },
+        { name: "to_at", description: "Inclusive upper epoch ms bound." },
+        { name: "limit", description: "Maximum rows to export (up to 1000)." },
+        { name: "offset", description: "Rows to skip." },
+      ],
+      handler: agentRoutes.exportActivity,
+    },
+    {
+      method: "PUT",
+      path: "/api/agents/permissions/global",
+      access: "admin",
+      accepts: JSON_BODY,
+      resource: "settings",
+      title: "Update global agent permissions",
+      summary:
+        "Update global default permissions; agents inheriting defaults see the change immediately.",
+      body: AGENT_PERMISSION_SCOPES.map((scope) => ({
+        name: scope,
+        type: "boolean",
+        description: `Allow or deny the \`${scope}\` capability by default.`,
+      })),
+      handler: agentRoutes.saveGlobalPermissions,
+    },
+    {
+      method: "POST",
+      path: "/api/agents/revoke-all",
+      access: "admin",
+      resource: "settings",
+      title: "Revoke all coding agents",
+      summary: "Immediately revoke every active coding-agent connection for the signed-in account.",
+      handler: agentRoutes.revokeAll,
+    },
+    {
+      method: "POST",
+      path: "/api/agents",
+      access: "admin",
+      accepts: JSON_BODY,
+      resource: "settings",
+      title: "Connect a coding agent",
+      summary:
+        "Create (or rotate) a backend-managed connection credential for a coding agent such as Codex, Cursor, OpenCode, or Claude.",
+      body: [
+        {
+          name: "agent_id",
+          type: "string",
+          required: true,
+          description:
+            "Client identifier (`codex`, `cursor`, `opencode`, `claude`, `claude-code`, `mcp-inspector`). Never `editor`.",
+        },
+        {
+          name: "auth_method",
+          type: '"app_token" | "cloudflare_access_oauth" | "dev_token"',
+          description: "Backend credential strategy (default `app_token`).",
+        },
+        {
+          name: "display_name",
+          type: "string",
+          description: "Optional display label override.",
+        },
+        {
+          name: "rotate_if_exists",
+          type: "boolean",
+          description: "If true, rotate credentials when a non-revoked connection already exists.",
+        },
+      ],
+      errors: [
+        {
+          code: "conflict",
+          when: "An active connection already exists for this agent and `rotate_if_exists` is false.",
+        },
+      ],
+      handler: agentRoutes.connect,
+    },
+    {
+      method: "POST",
+      path: "/api/agents/:id/rotate",
+      access: "admin",
+      resource: "settings",
+      title: "Rotate an agent credential",
+      summary:
+        "Issue a fresh backend-managed credential for an active agent connection, revoking the previous secret.",
+      handler: agentRoutes.rotate,
+    },
+    {
+      method: "PUT",
+      path: "/api/agents/:id/permissions",
+      access: "admin",
+      accepts: JSON_BODY,
+      resource: "settings",
+      title: "Update agent permission overrides",
+      summary:
+        "Set explicit permission overrides for one connected agent, or pass `inherit: true` to revert to global defaults.",
+      body: [
+        {
+          name: "inherit",
+          type: "boolean",
+          description: "Clear explicit overrides so the connection inherits global defaults again.",
+        },
+        ...AGENT_PERMISSION_SCOPES.map((scope) => ({
+          name: scope,
+          type: "boolean",
+          description: `Override the \`${scope}\` capability for this connection.`,
+        })),
+      ],
+      handler: agentRoutes.saveConnectionPermissions,
+    },
+    {
+      method: "DELETE",
+      path: "/api/agents/:id",
+      access: "admin",
+      resource: "settings",
+      title: "Disconnect a coding agent",
+      summary: "Immediately disconnect an agent and wipe its stored backend-managed credential.",
+      handler: agentRoutes.disconnect,
     },
 
     // --- posts + revisions (authed) ---
