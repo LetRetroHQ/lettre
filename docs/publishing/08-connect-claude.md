@@ -1,6 +1,6 @@
 # Connect Claude
 
-Connecting Claude to Lettre lets you publish by asking Claude. It drafts, tests, and schedules posts as you, and its changes show as yours, via Claude.
+Connecting Claude to Lettre lets you publish by asking Claude. It drafts, tests, and schedules posts as you, and its changes show as yours, via Claude. For other MCP coding agents (OpenAI Codex, Cursor, OpenCode) and backend-managed tokens, see [Connect coding agents](12-connect-coding-agents.md).
 
 **Your Lettre instance has to allow this first,** as [Allow Claude to connect](../guides/01-allow-claude.md) describes.
 

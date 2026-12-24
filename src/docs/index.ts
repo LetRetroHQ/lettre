@@ -44,6 +44,7 @@ import connectClaude from "../../docs/publishing/08-connect-claude.md";
 import shareYourSubscribeLink from "../../docs/publishing/09-share-your-subscribe-link.md";
 import checkYourSetup from "../../docs/publishing/10-check-your-setup.md";
 import emailTemplate from "../../docs/publishing/11-email-template.md";
+import connectCodingAgents from "../../docs/publishing/12-connect-coding-agents.md";
 import publishingIndex from "../../docs/publishing/README.md";
 import selfHostingIndex from "../../docs/README.md";
 import configuration from "../../docs/reference/01-configuration.md";
@@ -66,6 +67,7 @@ const PAGES: Record<string, string> = {
   "publishing/04-write-a-post.md": writeAPost,
   "publishing/06-troubleshooting.md": troubleshooting,
   "publishing/08-connect-claude.md": connectClaude,
+  "publishing/12-connect-coding-agents.md": connectCodingAgents,
   "publishing/11-email-template.md": emailTemplate,
   "publishing/09-share-your-subscribe-link.md": shareYourSubscribeLink,
   "publishing/10-check-your-setup.md": checkYourSetup,

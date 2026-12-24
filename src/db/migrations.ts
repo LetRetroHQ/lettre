@@ -35,6 +35,7 @@ export const SHIPPED_MIGRATIONS: readonly string[] = [
   "0022_media_library.sql",
   "0023_media_ready.sql",
   "0024_email_credentials.sql",
+  "0025_agent_integrations.sql",
 ];
 
 /**

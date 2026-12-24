@@ -19,6 +19,7 @@
  * bulk one.
  */
 
+import { isValidAgentId } from "../../shared/agents";
 import { dashboardLink } from "../../shared/dashboard_link";
 import type { GrowingSend, ImportCommitResponse, ImportPlanResponse } from "../../shared/imports";
 import type { McpTool, ToolAnnotations, ToolResult } from "../../shared/mcp";
@@ -59,7 +60,12 @@ import type {
   SubscriberResponse,
   Suppression,
 } from "../../shared/subscribers";
-import { CLAUDE_CLIENT, CLIENT_HEADER, type WhoamiResponse } from "../../shared/who_acted";
+import {
+  CLAUDE_CLIENT,
+  CLIENT_HEADER,
+  EDITOR_CLIENT,
+  type WhoamiResponse,
+} from "../../shared/who_acted";
 import { ACCESS_JWT_HEADER } from "../auth/access";
 import { type OpenApiDocument, openApiPath, type Schema } from "../reference/openapi";
 import { REFUSAL_MOVE, type RefusalCode } from "../reference/refusals";
@@ -74,6 +80,17 @@ export const MCP_PATH = "/api/mcp";
  * Anthropic's other host for the same apps.
  */
 export const CLAUDE_ORIGINS: readonly string[] = ["https://claude.ai", "https://claude.com"];
+
+/**
+ * Origins of non-browser MCP connector hosts (Claude connectors and OpenAI/ChatGPT
+ * remote connectors) that may supply `Origin` without `Sec-Fetch-Site`. Requests with
+ * a browser `Sec-Fetch-Site` header are still governed by `isForeignBrowserRequest`.
+ */
+export const MCP_PROGRAM_ORIGINS: readonly string[] = [
+  ...CLAUDE_ORIGINS,
+  "https://chatgpt.com",
+  "https://chat.openai.com",
+];
 
 /** The page size a tool's list reads when the call names none: a chat reads a page, not a list. */
 export const TOOL_PAGE = 25;
@@ -1153,12 +1170,18 @@ const API_READ_DESCRIPTION =
   "Read any admin route of the Lettre API that the other tools don't cover, by its path and query (`/api/sends/s_abc/deliveries?view=failures`), answered as the route answers it. GET only, and only a route that answers JSON or Markdown; never a bulk export. Start with `/api/reference.md`, which lists every route, and `/api/reference/<resource>.md` for one resource's routes in full. The publisher's docs are at `/api/docs/<slug>.md`.";
 
 /**
- * Whether the escape hatch may read a path at all: not a dev route or this server. A bulk route
- * (`x-lettre-bulk`, an export or a CSV) is never among its reads either, and the answer's own
- * type is checked after, so a page or a file is refused whatever its path.
+ * Whether the escape hatch may read a path at all: never dev routes, agent-management
+ * or audit endpoints, or this server. A bulk route (`x-lettre-bulk`, an export or a
+ * CSV) is never among its reads either, and the answer's own type is checked after, so
+ * a page or a file is refused whatever its path.
  */
 function isReadable(path: string): boolean {
-  return !path.startsWith("/api/dev/") && path !== MCP_PATH;
+  return (
+    !path.startsWith("/api/dev/") &&
+    path !== MCP_PATH &&
+    path !== "/api/agents" &&
+    !path.startsWith("/api/agents/")
+  );
 }
 
 // --- generation, from the manifest's OpenAPI document ---
@@ -1385,14 +1408,21 @@ function asText(value: unknown): string {
 const CREDENTIAL_HEADERS = [ACCESS_JWT_HEADER, "Authorization"];
 
 /**
+ * Tracks in-process sub-requests originated by MCP tool calls so router-level
+ * agent permission/activity middleware avoids duplicate activity entries.
+ */
+export const MCP_INTERNAL_SUBREQUESTS = new WeakSet<Request>();
+
+/**
  * The request a tool makes of a route: the path filled, the query and body as given, under the
- * caller's own credential and Claude's name as the client, whatever name the caller gave.
+ * caller's own credential and the resolved MCP agent identity (`editor` is never permitted).
  */
 export function routeRequest(
   r: RouteRef,
   parts: RequestParts,
   origin: string,
   from: Headers,
+  clientId = CLAUDE_CLIENT,
 ): Request {
   let path = concretePath(r.path);
   for (const [name, value] of Object.entries(parts.params ?? {})) {
@@ -1405,17 +1435,23 @@ export function routeRequest(
       url.searchParams.set(name, asText(value));
     }
   }
-  const headers = callerHeaders(from);
-  if (parts.body === undefined) {
-    return new Request(url, { method: r.method, headers });
-  }
-  headers.set("content-type", "application/json");
-  return new Request(url, { method: r.method, headers, body: JSON.stringify(parts.body) });
+  const headers = callerHeaders(from, clientId);
+  const req =
+    parts.body === undefined
+      ? new Request(url, { method: r.method, headers })
+      : (() => {
+          headers.set("content-type", "application/json");
+          return new Request(url, { method: r.method, headers, body: JSON.stringify(parts.body) });
+        })();
+  MCP_INTERNAL_SUBREQUESTS.add(req);
+  return req;
 }
 
-/** The headers every call carries: the caller's own credential, and Claude's name as the client. */
-function callerHeaders(from: Headers): Headers {
-  const headers = new Headers({ [CLIENT_HEADER]: CLAUDE_CLIENT });
+/** The headers every call carries: the caller's own credential, and the resolved non-editor agent id. */
+function callerHeaders(from: Headers, clientId = CLAUDE_CLIENT): Headers {
+  const safeClient =
+    clientId !== EDITOR_CLIENT && isValidAgentId(clientId) ? clientId : CLAUDE_CLIENT;
+  const headers = new Headers({ [CLIENT_HEADER]: safeClient });
   for (const name of CREDENTIAL_HEADERS) {
     const value = from.get(name);
     if (value !== null) {
@@ -1426,10 +1462,17 @@ function callerHeaders(from: Headers): Headers {
 }
 
 /** A GET of exactly `path`'s path and query, on the caller's behalf: the escape hatch's request. */
-export function pathRequest(path: URL, origin: string, from: Headers): Request {
-  return new Request(new URL(`${path.pathname}${path.search}`, origin), {
-    headers: callerHeaders(from),
+export function pathRequest(
+  path: URL,
+  origin: string,
+  from: Headers,
+  clientId = CLAUDE_CLIENT,
+): Request {
+  const req = new Request(new URL(`${path.pathname}${path.search}`, origin), {
+    headers: callerHeaders(from, clientId),
   });
+  MCP_INTERNAL_SUBREQUESTS.add(req);
+  return req;
 }
 
 /** A route's response, read once. */

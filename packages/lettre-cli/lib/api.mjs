@@ -54,8 +54,8 @@ const USAGE = `Usage: lettre api <method> <path> [options]
   --form <name=value>           a multipart field, repeatable; name=@file attaches a file
   --url <url>                   the instance (default: LETTRE_URL, else the only one you're signed in to)
   --local                       this directory's dev server, started by lettre dev
-  --client <name>               your own script's Lettre-Client name (default ${DEFAULT_CLIENT});
-                                never editor, which only the editor names itself
+  --client <name>               your agent or script's Lettre-Client name (default ${DEFAULT_CLIENT},
+                                e.g. codex, cursor, opencode); never editor, which only the editor uses
 
 The routes, fields, and refusals come from the instance's own /api/openapi.json, so they
 match the release it runs. A field the route doesn't take is refused before the request.`;

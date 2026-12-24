@@ -24,6 +24,10 @@ import { toNextTick } from "./clock";
 
 // Children before the rows they reference, so no delete trips a foreign key.
 const TABLES = [
+  "agent_activity",
+  "agent_connection_overrides",
+  "agent_connections",
+  "agent_global_permissions",
   "email_credentials",
   "deliveries",
   "notifications",

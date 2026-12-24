@@ -50,6 +50,11 @@ describe("schema (every migration applied)", () => {
         "held_receipts",
         // 0019_sending
         "sending",
+        // 0025_agent_integrations
+        "agent_activity",
+        "agent_connection_overrides",
+        "agent_connections",
+        "agent_global_permissions",
       ].sort(),
     );
   });

@@ -2,6 +2,12 @@
 // the person alone, a person through another client reads with the client, and a service token
 // reads as one, since a service token is automation: Claude signs in as the person it works for.
 
+import {
+  CODEX_CLIENT,
+  CURSOR_CLIENT,
+  MCP_INSPECTOR_CLIENT,
+  OPENCODE_CLIENT,
+} from "../shared/agents";
 import type { SendView } from "../shared/sends";
 import { type Actor, CLAUDE_CLIENT, CLAUDE_CODE_CLIENT, EDITOR_CLIENT } from "../shared/who_acted";
 
@@ -9,6 +15,10 @@ import { type Actor, CLAUDE_CLIENT, CLAUDE_CODE_CLIENT, EDITOR_CLIENT } from "..
 const CLIENT_NAMES: Record<string, string> = {
   [CLAUDE_CODE_CLIENT]: "Claude Code",
   [CLAUDE_CLIENT]: "Claude",
+  [CODEX_CLIENT]: "Codex",
+  [CURSOR_CLIENT]: "Cursor",
+  [OPENCODE_CLIENT]: "OpenCode",
+  [MCP_INSPECTOR_CLIENT]: "MCP Inspector",
 };
 
 /**
